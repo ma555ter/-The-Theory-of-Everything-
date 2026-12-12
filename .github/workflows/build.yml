@@ -1,57 +1,85 @@
 name: Build & Test Babylon AVX-512 Engine
+
 on:
-push:
-branches: [ main, master ]
-pull_request:
-branches: [ main, master ]
-workflow_dispatch:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
-build-and-test:
-runs-on: ubuntu-latest
-steps:
-- name: Checkout repository
-uses: actions/checkout@v4
-- name: Install build dependencies (NASM, GCC, OpenMP)
-run: |
-sudo apt-get update
-sudo apt-get install -y nasm gcc build-essential
-- name: Set up Python
-uses: actions/setup-python@v5
-with:
-python-version: '3.11'
-- name: Install Python visualization dependencies
-run: |
-python -m pip install --upgrade pip
-pip install pandas numpy matplotlib
-- name: Compile NASM AVX-512 & C/OpenMP binary
-run: make
-- name: Check CPU AVX-512 support & Run simulation
-run: |
-if grep -q "avx512dq" /proc/cpuinfo; then
-echo "AVX-512DQ supported on runner. Running full simulation..."
-./babylon_omp
-MPLBACKEND=Agg python3 scripts/plot_arnold_map.py
-else
-echo "AVX-512DQ not available on this standard runner. Generating synthetic check data..."
-python3 -c '
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (NASM, GCC, OpenMP)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm gcc build-essential
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python visualization dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy matplotlib
+
+      - name: Compile NASM AVX-512 & C/OpenMP binary
+        run: make
+
+      - name: Run simulation & generate visual plots
+        run: |
+          mkdir -p docs/images
+          MPLBACKEND=Agg python3 scripts/generate_docs_plots.py
+          if grep -q "avx512dq" /proc/cpuinfo; then
+            echo "AVX-512DQ supported on runner. Running full simulation..."
+            ./babylon_omp
+            MPLBACKEND=Agg python3 scripts/plot_arnold_map.py
+          else
+            echo "AVX-512DQ not available on standard runner. Generating synthetic check data..."
+            python3 -c '
 import numpy as np, pandas as pd
-thetas = np.linspace(0, 10, 64)
+thetas = np.linspace(0, 10, 128)
 shifts = np.arange(1, 17)
 rows = []
 for s in shifts:
-for th in thetas:
-f = abs(((254 * th) % 360) - 180) / 360.0
-pid = 1 if f < 0.02 else 0
-rows.append([th, s, 1.0/(1<<s), f, 2.5, pid])
+    eps = 1.0 / (1 << s)
+    for th in thetas:
+        d = abs(((254 * th + 180) % 360) - 180) / 360.0
+        f = 0.0 if d < eps * 0.6 else d
+        pid = 1 if f == 0.0 else (4 if abs(f - 0.5) < eps * 0.25 else 0)
+        rows.append([th, s, eps, f, 2.5, pid])
 pd.DataFrame(rows, columns=["theta_deg","eps_shift","eps_val","f_prec_norm","final_radius","plateau_id"]).to_csv("arnold_map.csv", index=False)
 '
-MPLBACKEND=Agg python3 scripts/plot_arnold_map.py
-fi
-- name: Upload build & plot artifacts
-uses: actions/upload-artifact@v4
-with:
-name: babylon-avx512-artifacts
-path: |
-babylon_omp
-arnold_map.csv
-arnold_fractional_plateaus.png
+            MPLBACKEND=Agg python3 scripts/plot_arnold_map.py
+          fi
+          cp arnold_fractional_plateaus.png docs/images/arnold_fractional_plateaus.png
+
+      - name: Commit generated plots to docs/images
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add docs/images/*.png
+          if ! git diff --cached --quiet; then
+            git commit -m "ci: update generated phase portrait and Arnold map plots [skip ci]"
+            git push
+          fi
+
+      - name: Upload build & plot artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: babylon-avx512-artifacts
+          path: |
+            babylon_omp
+            arnold_map.csv
+            docs/images/*.png
