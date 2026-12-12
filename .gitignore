@@ -1,0 +1,5 @@
+*.o
+babylon_omp
+arnold_map.csv
+arnold_fractional_plateaus.png
+pycache/
