@@ -1,97 +1,36 @@
 # Babylon !i Armageddon — AVX-512 & OpenMP Arnold Tongue Scanner
 
-[![Build & Test Babylon AVX-512 Engine](https://github.com)](https://github.com)
+High-performance computing suite (**NASM x86-64 AVX-512 + C / OpenMP + Python**) for researching the nonlinear cyclic model **"Babylon !i Armageddon"**, stroboscopic frequency locking (**Arnold tongues**), and rational Farey plateaus in Q16.16 fixed-point arithmetic.
 
-Высокопроизводительный вычислительный комплекс (**NASM x86-64 AVX-512 + C / OpenMP + Python**) для исследования нелинейной циклической модели **«Babylon !i Armageddon»**, стробоскопического захвата частоты (**языков Арнольда**) и рациональных плато Фарея в арифметике с фиксированной точкой `Q16.16`.
+## 1. Mathematical Model
 
----
+The system evolves in discrete time $n \ge 0$ with a fixed synchronization period $T = 256$. The phase inversion operator **!i** ($\hat{O}_{!i}(z) = -i\bar{z}$) splits each cycle into two opposing half-waves:
 
-## 1. Математическая модель цикла
+* **Expansion (*Babylon*):** Radial growth and angular rotation by $\alpha = r e^{i\theta}$ for $0 < n \bmod T < T/2$, bounded by a phase-preserving limiter $\mathcal{L}_R(z)$.
+* **Phase Flip (!i):** Orthogonal reflection ($\text{Re} \leftrightarrow -\text{Im}$) at $n \bmod T = T/2$.
+* **Reduction (*Armageddon*):** Inverse step $\alpha^{-1}$ for $T/2 < n \bmod T < T$.
+* **Cycle Synthesis:** Update of the invariant vector $\vec{I}_{k+1}$ using transfer rate $\varepsilon = 2^{-s}$ at $n \bmod T = 0$.
 
-Система эволюционирует в дискретном времени \(n \in \mathbb{Z}_{\ge 0}\) с жёстким периодом синхронизации \(T\) (в аппаратной реализации \(T = 256\)). Полный период делится точкой «Настоящее» и оператором фазовой инверсии **`!i`** на две встречные полуволны:
+## 2. Hardware Architecture (Q16.16 & AVX-512)
 
-\[z_{n+1} = \begin{cases} \mathcal{L}_{R_{\max}}\!\left(\alpha \cdot z_n + \frac{1}{8}\vec{I}_k\right), & \text{если } 0 < n \bmod T < \frac{T}{2} \quad (\textbf{Babylon: экспансия и вращение}) \\ \hat{O}_{!i}(z_n) = -i\bar{z}_n, & \text{если } n \bmod T = \frac{T}{2} \quad (\textbf{Точка } \mathbf{!i}\textbf{: фазовый разворот}) \\ \left(z_n - \frac{1}{8}\vec{I}_k\right) \cdot \alpha^{-1}, & \text{если } \frac{T}{2} < n \bmod T < T \quad (\textbf{Armageddon: редукция и сборка}) \\ \vec{I}_{k+1} = \mathcal{L}_{R_{\max}/2}\!\left((1 - \varepsilon)\vec{I}_k + \varepsilon z_n\right), \; z_{n+1} = -i\bar{z}_n + \vec{I}_{k+1}, & \text{если } n \bmod T = 0 \quad (\textbf{Синтез витка } k \to k+1) \end{cases}\]
+The core routine uses 32-bit signed fixed-point math (**Q16.16**, where $1.0 \equiv 65536$) across 16 parallel channels:
 
-### Ключевые операторы и инварианты
-* **Комплексный шаг \(\alpha = r \cdot e^{i\theta}\):** Задаёт радиальный рост \(r > 1\) и угловой поворот \(\theta\) на каждом такте. В фазе *Armageddon* применяется строго обратный оператор \(\alpha^{-1} = r^{-1}e^{-i\theta}\).
-* **Оператор инверсии `!i` (\(\hat{O}_{!i}(z) = -i\bar{z}\)):** Отражение относительно биссектрисы IV четверти (\(\text{Re} \leftrightarrow -\text{Im}\)). Переводит накопленный потенциал экспансии в ортогональный сектор сжатия без потери амплитуды.
-* **Нелинейный ограничитель \(\mathcal{L}_{R}(z)\):** Удерживает траекторию внутри предельного цикла (аттрактора) без искажения фазы \(\arg(z)\):
-  \[\mathcal{L}_R(z) = \frac{z \cdot R^2}{R^2 + \vert{}z\vert{}^2}\]
-* **Захват частоты (Языки Арнольда):** В линейном пределе (\(\varepsilon \to 0\)) частота прецессии витка определяется делителями активных тактов \(N_{\text{eff}} = T - 2\) и обнуляется при резонансных углах \(\theta_m = \frac{360^\circ \cdot m}{T - 2}\) (для \(T=256\): \(\theta_1 \approx 1.4173^\circ\)). При увеличении переноса \(\varepsilon = 2^{-s}\) вектор инварианта \(\vec{I}_k\) работает как фазовый якорь, расширяя зоны синхронизации \(0/1\), \(1/4\), \(1/3\) и \(1/2\) в двумерные клинья Арнольда.
+* **SoA Layout:** 64-byte aligned arrays for real and imaginary components.
+* **Saturating Multiplication:** 64-bit widening multiply followed by arithmetic shift and signed saturation.
+* **Fast Limiter Division:** Reciprocal approximation (`vrcp14ps`) refined with one Newton–Raphson step.
+* **Per-Lane Shift:** Variable arithmetic shifts (`vpsravd`) for 2D parameter sweeps over $\varepsilon_k = 2^{-s_k}$.
+* **Non-Temporal Streaming:** Cache-bypassing snapshot writes after warmup.
 
----
+## 3. Build & Run
 
-## 2. Аппаратная архитектура `Q16.16` и AVX-512
+Requires an x86-64 CPU with **AVX-512F** and **AVX-512DQ**, **GCC** (with OpenMP), **NASM**, and **Python 3.10+** (`pandas`, `numpy`, `matplotlib`).
 
-Для достижения максимальной пропускной способности и детерминизма ядро (`src/cycle_run_avx512_omp.asm`) реализовано в 32-битной целочисленной арифметике с фиксированной точкой **`Q16.16`** (16 бит целая часть, 16 бит дробная, масштаб \(1.0 \equiv 65536\)):
-
-| Компонент | Реализация в AVX-512 | Особенности оптимизации |
-| :--- | :--- | :--- |
-| **Параллелизм данных** | 16 каналов одновременно (`zmm0`–`zmm25`) | Структура **SoA** (раздельные массивы `re` и `im`, выровненные по 64 байта) |
-| **Умножение `Q16.16`** | `vpmovsxdq` \(\to\) `vpmullq` \(\to\) `vpsraq 16` \(\to\) `vpmovsqd` | Аппаратное насыщение при сужении 64 \(\to\) 32 бит исключает переполнение знака |
-| **Оператор `!i`** | `vpsubd` от нулевого регистра `zmm25` | Инверсия и перестановка компонент выполняются без обращения к памяти |
-| **Деление в ограничителе** | `vrcp14ps` + 1 шаг Ньютона–Рафсона (`vfnmadd213ps`) | Восстанавливает полную 23-битную мантиссу за 4 такта без скалярного `idiv` |
-| **2D-перенос \(\varepsilon_k = 2^{-s_k}\)** | Поэлементный арифметический сдвиг `vpsravd` | Каждый из 16 каналов использует собственный показатель сдвига \(s_k \in [1, 16]\) |
-| **Запись истории** | Безветвящийся `cmovae` + `vmovntdq` + `sfence` | Потоковая запись стробоскопических снимков мимо кэша L1/L2 после прогрева |
-
----
-
-## 3. Структура репозитория
-
-```text
-TOE/
-├── .github/workflows/
-│   └── build.yml                 # CI/CD пайплайн (сборка, проверка AVX-512DQ, артефакты)
-├── src/
-│   ├── cycle_run_avx512_omp.asm  # Резидентное потокобезопасное ядро NASM AVX-512
-│   └── main_omp.c                # Многопоточный сканер OpenMP (1024 × 16 = 16 384 точки)
-├── scripts/
-│   └── plot_arnold_map.py        # Визуализация тепловой карты и дробных плато Фарея
-├── Makefile                      # Сборка через NASM + GCC (-O3 -mavx512f -mavx512dq -fopenmp)
-└── README.md
-```
-
----
-
-## 4. Сборка и запуск
-
-### Требования
-* Процессор x86-64 с поддержкой **AVX-512F** и **AVX-512DQ** (Intel Ice Lake / Sapphire Rapids / Granite Rapids или AMD Zen 4 / Zen 5).
-* Компилятор **GCC** (с поддержкой OpenMP), ассемблер **NASM** и **Python 3.10+** (`pandas`, `numpy`, `matplotlib`).
-
-### Локальный запуск (Linux)
 ```bash
-# Сборка бинарного файла babylon_omp
-make
-
-# Запуск 2D-сканирования (16 384 траектории, генерация arnold_map.csv) и построение графика
-make run
+make && make run
 ```
 
-### Результаты и визуализация
-После выполнения `make run` формируются два выходных файла:
-1. **`arnold_map.csv`** — таблица наблюдаемых частот прецессии $f_{\text{прец}}/f_0$, конечных радиусов и идентификаторов рациональных плато (`0` — тор, `1` — `0/1`, `2` — `1/4`, `3` — `1/3`, `4` — `1/2`).
-2. **`arnold_fractional_plateaus.png`** — комбинированный график:
-   * *Верхняя панель:* 2D-тепловая карта частот прецессии в координатах $(\theta, \varepsilon)$ с цветными изоконтурами границ языков Арнольда.
-   * *Нижняя панель:* Срезы «дьявольской лестницы» (зависимость $f_{\text{прец}}/f_0$ от угла $\theta$) с отметками ступеней Фарея.
+This compiles the scanner, sweeps 16,384 trajectories into `arnold_map.csv`, and generates the Arnold tongue heatmap and Farey staircase plots.
 
-*(Готовые скомпилированные артефакты и графики каждого прогона также доступны во вкладке **Actions → Artifacts** данного репозитория).*
+## 4. Documentation
 
----
-
-## 5. Визуализация динамики (автогенерация в CI)
-
-### Фазовый портрет аттрактора и временная развертка
-![Фазовый портрет цикла Babylon !i Armageddon](docs/images/phase_portrait.png)
-![Временная развертка амплитуды и инварианта](docs/images/time_waveform.png)
-
-### Карта языков Арнольда и дробных плато Фарея
-![Карта языков Арнольда](docs/images/arnold_fractional_plateaus.png)
-
-### Анимация эволюции лепестков и фазовых переходов `!i`
-![Эволюция лепестков цикла Babylon !i Armageddon](docs/images/cycle_evolution.gif)
-
-6. Research & Engineering Chronicle (English Documentation)
-
-Полная хронология разработки, математического вывода, оптимизации под AVX-512 и настройки CI/CD на английском языке доступна в документе:
-• docs/CHRONICLE.md
+See `docs/CHRONICLE.md` for the full English research and engineering chronicle.
