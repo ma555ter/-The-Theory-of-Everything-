@@ -90,3 +90,8 @@ make run
 
 ### Анимация эволюции лепестков и фазовых переходов `!i`
 ![Эволюция лепестков цикла Babylon !i Armageddon](docs/images/cycle_evolution.gif)
+
+6. Research & Engineering Chronicle (English Documentation)
+
+Полная хронология разработки, математического вывода, оптимизации под AVX-512 и настройки CI/CD на английском языке доступна в документе:
+• docs/CHRONICLE.md
