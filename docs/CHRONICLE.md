@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://google.com" alt="Google" width="160" />
+  <img src="https://wikimedia.org/wikipedia/commons/2/2f/Google_2015_logo.svg" alt="Google" width="160" />
 </p>
 
 <h1 align="center">Babylon !i Armageddon — Research & Engineering Chronicle</h1>
