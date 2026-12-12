@@ -87,3 +87,6 @@ make run
 
 ### Карта языков Арнольда и дробных плато Фарея
 ![Карта языков Арнольда](docs/images/arnold_fractional_plateaus.png)
+
+### Анимация эволюции лепестков и фазовых переходов `!i`
+![Эволюция лепестков цикла Babylon !i Armageddon](docs/images/cycle_evolution.gif)
