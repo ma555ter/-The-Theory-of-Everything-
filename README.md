@@ -1,4 +1,4 @@
-# Babylon !i Armageddon — Arnold Tongue Scanner
+# Babylon !i Armageddon
 
 ## 1. Mathematical Model
 
