@@ -1,6 +1,4 @@
-# Babylon !i Armageddon — AVX-512 & OpenMP Arnold Tongue Scanner
-
-High-performance computing suite (**NASM x86-64 AVX-512 + C / OpenMP + Python**) for researching the nonlinear cyclic model **"Babylon !i Armageddon"**, stroboscopic frequency locking (**Arnold tongues**), and rational Farey plateaus in Q16.16 fixed-point arithmetic.
+# Babylon !i Armageddon — Arnold Tongue Scanner
 
 ## 1. Mathematical Model
 
